@@ -2,9 +2,9 @@
 
 Projeto da disciplina **Fundamentos de Computação Concorrente, Paralela e Distribuída (FCCPD)**, da **CESAR School**. O sistema simula reservas e compras de ingressos de um show com setor `pista` e estoque inicial de **50 unidades**. Esta documentação descreve a **Entrega 2**, baseada nos arquivos efetivamente presentes nesta versão do projeto.
 
-**Equipe:** Felipe Menelau, Fátima Beatriz, Tomás de Aquino e Vitória Silva (nomes apresentados no README anterior).
+**Equipe:** Felipe Menelau, Fátima Beatriz, Tomás de Aquino e Vitória Silva.
 
-Documentação complementar citada pela equipe: [pasta de arquitetura e uso de IA no Google Drive](https://drive.google.com/drive/folders/1AGvT_I1axotGDDgVN57LAH5KPqU83lJ7?usp=sharing).
+[pasta de arquitetura e uso de IA no Google Drive](https://drive.google.com/drive/folders/1AGvT_I1axotGDDgVN57LAH5KPqU83lJ7?usp=sharing).
 
 ## 1. Visão geral
 
