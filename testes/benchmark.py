@@ -3,8 +3,6 @@ import argparse
 import csv
 import datetime
 import pathlib
-import statistics
-import time
 from teste_concorrencia import run
 
 if __name__=='__main__':

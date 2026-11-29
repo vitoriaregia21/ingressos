@@ -5,7 +5,7 @@
 1. Instale **Docker Desktop para Windows** e habilite WSL2 quando solicitado.
 2. Instale **Python 3.10 ou superior** (marque "Add Python to PATH").
 3. Abra Docker Desktop e espere o mecanismo Docker estar ativo.
-4. Extraia `projeto-ingresso-distribuido.zip`.
+4. Clone o repositório (`git clone <URL_DO_REPOSITORIO>`) ou baixe-o pelo botão **Code → Download ZIP** do GitHub e extraia.
 
 ## Passo 1. Abrir PowerShell dentro da pasta
 
@@ -94,14 +94,7 @@ docker kill NOME_REAL_DO_CONTAINER
 ## Passo 8. Parar tudo
 
 ```powershell
-docker compose down
-```
-
-Não use `down -v` se desejar manter as vendas e reservas!
-
-## Usar dois computadores
-
-Veja a seção 6 do `README.md`. Na Máquina 1, use `compose.servidor.yml` + `compose.misto.yml`. Na Máquina 2, use `compose.worker.yml` e configure `SERVIDOR_IP` com o IPv4 privado da Máquina 1. Restrinja as portas de rede no firewall. Teste inicialmente numa única máquina.
+dockertrinja as portas de rede no firewall. Teste inicialmente numa única máquina.
 
 ## Problemas comuns
 

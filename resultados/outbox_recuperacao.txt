@@ -1,4 +1,4 @@
-﻿ pendentes 
+ pendentes 
 -----------
          0
 (1 row)

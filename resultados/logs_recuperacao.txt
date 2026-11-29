@@ -1,4 +1,4 @@
-﻿worker-processador-2  | 2026-11-27T01:39:28.179415376Z 2026-11-27 01:39:28,179 INFO worker Pika version 1.3.2 connecting to ('172.18.0.3', 5672)
+worker-processador-2  | 2026-11-27T01:39:28.179415376Z 2026-11-27 01:39:28,179 INFO worker Pika version 1.3.2 connecting to ('172.18.0.3', 5672)
 worker-processador-2  | 2026-11-27T01:39:28.180007343Z 2026-11-27 01:39:28,179 INFO worker Socket connected: <socket.socket fd=6, family=2, type=1, proto=6, laddr=('172.18.0.7', 50478), raddr=('172.18.0.3', 5672)>
 worker-processador-1  | 2026-11-27T01:39:28.021982710Z 2026-11-27 01:39:28,021 INFO worker Pika version 1.3.2 connecting to ('172.18.0.3', 5672)
 worker-processador-2  | 2026-11-27T01:39:28.180548320Z 2026-11-27 01:39:28,180 INFO worker Streaming transport linked up: (<pika.adapters.utils.io_services_utils._AsyncPlaintextTransport object at 0x7f0c1e767ec0>, _StreamingProtocolShim: <SelectConnection PROTOCOL transport=<pika.adapters.utils.io_services_utils._AsyncPlaintextTransport object at 0x7f0c1e767ec0> params=<URLParameters host=rabbitmq port=5672 virtual_host=/ ssl=False>>).

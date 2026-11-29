@@ -1,12 +1,23 @@
-"""Teste unitário sem dependências externas."""
-import importlib.util
+"""Teste unitário sem dependências externas: a versão paralela devolve o mesmo resultado da sequencial.
+Execução: python testes/teste_paralelismo.py   (ou: python -m pytest testes/teste_paralelismo.py)
+"""
+import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-spec=importlib.util.spec_from_file_location('benchmark_paralelo',Path(__file__).with_name('benchmark_paralelo.py'))
-module=importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
 
-def test_igualdade_resultados():
-    jobs=[(i,100) for i in range(4)]
-    seq=list(map(module.processar_lote,jobs))
-    assert seq==[module.processar_lote(j) for j in jobs]
-    assert len(set(seq))==4
+sys.path.insert(0, str(Path(__file__).parent))
+import benchmark_paralelo as module  # noqa: E402
+
+
+def test_paralelo_igual_sequencial():
+    jobs = [(i, 100) for i in range(8)]
+    seq = list(map(module.processar_lote, jobs))
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        par = list(pool.map(module.processar_lote, jobs))
+    assert seq == par, 'resultado paralelo diferente do sequencial'
+    assert len(set(seq)) == len(jobs), 'lotes distintos deveriam gerar hashes distintos'
+
+
+if __name__ == '__main__':
+    test_paralelo_igual_sequencial()
+    print('PASSOU: execução paralela igual à sequencial')

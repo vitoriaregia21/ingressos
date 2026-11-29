@@ -6,7 +6,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException, Header, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from psycopg.types.json import Jsonb
 from shared.db import connection
 

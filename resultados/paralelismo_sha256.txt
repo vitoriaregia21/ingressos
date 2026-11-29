@@ -1,0 +1,7 @@
+Repetição 1: sequencial=0.406s paralela=0.163s
+Repetição 2: sequencial=0.421s paralela=0.187s
+Repetição 3: sequencial=0.422s paralela=0.189s
+Repetição 4: sequencial=0.417s paralela=0.173s
+Repetição 5: sequencial=0.414s paralela=0.176s
+{'lotes': 24, 'iteracoes_por_lote': 50000, 'repeticoes': 5, 'processos': 4, 'tempo_sequencial_mediana_s': 0.4169, 'tempo_paralelo_mediana_s': 0.1762, 'speedup': 2.366, 'cpu_logicas': 12}
+Salvo em testes/resultados_paralelo.csv

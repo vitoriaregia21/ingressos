@@ -2,7 +2,8 @@
 __pycache__/
 .pytest_cache/
 *.pyc
-*.csv
-!testes/modelo_resultados.csv
-saidas/
+# Saídas geradas (PNGs dos QR Codes); o resumo benchmark_qr.json é versionado.
+saidas/seq/
+saidas/par/
+# Arquivo temporário do teste de falhas.
 testes/pedidos_falha.json

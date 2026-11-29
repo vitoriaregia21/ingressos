@@ -202,3 +202,56 @@ As alterações sugeridas foram aplicadas e verificadas por meio de comandos exe
 A IA auxiliou na reorganização do código fornecido, sem modificar deliberadamente os contratos HTTP ou as filas. Foram extraídas funções auxiliares para validar pedidos com bloqueio transacional, atualizar o estoque e publicar lotes da outbox. O worker teve o tratamento de `ack`/`nack` consolidado e imports não usados removidos. O objetivo foi reduzir duplicações e melhorar a legibilidade, preservando o processamento assíncrono, os controles de concorrência e a idempotência.
 
 A refatoração foi submetida a verificações estáticas e testes locais disponíveis. Os testes distribuídos com Docker, RabbitMQ e PostgreSQL devem ser repetidos no ambiente do projeto antes do merge.
+
+
+## Revisão de conformidade com a rubrica — Claude Code (29/11/2026)
+
+**Ferramenta:** Claude Code (Claude Opus 5.5), executado no terminal com acesso de leitura e escrita ao repositório.
+
+### Prompts enviados
+
+1. *"Essas são as rubricas que o professor disponibilizou [...] Consegue verificar se está tudo em conformidade?"*, acompanhado das 8 rubricas de avaliação e do enunciado da Entrega 2.
+2. *"Além disso, é mais seguro ter arquivos com comando para executar o programa né? pensando em segurança e etc?"*
+3. *"Antes vamos corrigir o que encontramos."*
+
+### O que a IA identificou (análise estática; o sistema não foi executado nessa etapa)
+
+- O arquivo `dasdas` (saída de `git diff --stat`) tinha sido versionado por engano.
+- Os arquivos de `resultados/` estavam em UTF-16 ou UTF-8 com BOM, gerados pelo `Tee-Object` do PowerShell. O GitHub exibia parte deles como binário, e os acentos estavam corrompidos (`Repeti├º├úo`).
+- O README afirmava que o worker definia `MAX_RETRIES`, mas a variável não existia: erros temporários eram reprocessados indefinidamente e erros permanentes eram **descartados** com `ack`.
+- Os números do benchmark de QR Codes no README (2,935×) divergiam de `saidas/benchmark_qr.json` (2,901×), porque o JSON foi sobrescrito por uma segunda execução.
+- `INICIO_RAPIDO_WINDOWS.md` citava arquivos `compose.*.yml` inexistentes.
+- `testes/teste_paralelismo.py` comparava a versão sequencial com ela mesma, sem testar paralelismo.
+- `testes/modelo_resultados.csv` continha apenas o marcador `EXEMPLO_PREENCHER`, e o benchmark SHA-256 não tinha resultados.
+- O `.gitignore` ignorava `*.csv` e `saidas/`, impedindo versionar novos resultados.
+
+### Alterações aceitas e aplicadas
+
+| Alteração | Justificativa |
+|---|---|
+| Remoção de `dasdas` e `testes/modelo_resultados.csv` | Arquivos sem função no projeto. |
+| Conversão de `resultados/` para UTF-8, com recuperação dos acentos (reinterpretação de CP850 → UTF-8) | Permitir que o professor leia as evidências no GitHub. O conteúdo dos logs não foi alterado. |
+| `MAX_RETRIES` (padrão 5) e fila de quarentena durável `pedidos.dlq.v1` em `worker.py` e `shared/rabbit.py` | Evitar retry infinito e perda de mensagens com erro permanente. A contagem usa o cabeçalho `x-death` que o RabbitMQ adiciona a cada dead-letter; a publicação na DLQ usa `confirm_delivery()`, e o `ack` da mensagem original só ocorre depois dela. O pedido é marcado como `erro` para o cliente não esperar indefinidamente. |
+| `teste_paralelismo.py` passa a comparar `map` sequencial com `ProcessPoolExecutor` | O teste antigo não exercitava a versão paralela. |
+| Execução do benchmark SHA-256 (`resultados/paralelismo_sha256.txt`) | Preencher uma seção do README que não tinha números; o ambiente (Linux, i7-1255U) foi documentado por ser diferente do usado nos outros benchmarks. |
+| README: tabela com as duas execuções de QR Codes, remoção de termos como "ZIP" e "cópia enviada", link para este arquivo | Manter o README consistente com o repositório. Os números das duas execuções foram mantidos, sem escolher o "melhor". |
+| `.gitignore` passa a ignorar só `saidas/seq/` e `saidas/par/` | Permitir versionar CSVs e JSONs de resultados. |
+
+**Verificação:** a nova lógica do worker foi testada dentro da imagem Docker do worker, com um canal RabbitMQ simulado, cobrindo cinco casos: 1ª tentativa com falha → `nack`; 5ª tentativa → quarentena + `ack`; HTTP 409 → quarentena; mensagem malformada → quarentena; sucesso → `ack`. O teste ponta a ponta com RabbitMQ real ainda deve ser repetido pela equipe.
+
+### Sugestões adiadas pela equipe
+
+- Scripts de execução (`scripts/*.ps1`) e ajustes de segurança no `docker-compose.yml` (credenciais obrigatórias em vez de valores padrão e porta da API presa a `127.0.0.1`): a equipe decidiu corrigir primeiro os problemas encontrados.
+- Análise de gargalo do benchmark, curva de speedup com 1/2/4/8 processos e demonstração de reentrega de mensagem sem `ack`: dependem de novas execuções no ambiente da equipe.
+
+### Continuação da sessão (29/11/2026)
+
+**Prompts relevantes:** *"mas ta com docker compose ne? quero rodar para testar"*; *"quero que seja assim, 50 ingressos 100 pessoas, 300 ingressos 1000 pessoas [...] para mostrar a eficiência do paralelismo, faz sentido?"*; *"antes de comitar vamos remover tudo que não está sendo usado?"*; além de pedidos de explicação sobre os testes, os números do benchmark e um deck de slides para a apresentação.
+
+| Etapa | O que a IA fez | Decisão da equipe |
+|---|---|---|
+| Execução com Docker Compose | Subiu o sistema e rodou o teste de 100 clientes (50 vendidos, 50 sem estoque, outbox sem pendências) e os testes de retry (estoque fora por ~6 s: concluiu na 4ª tentativa) e de quarentena (estoque fora por 15 s: `pedidos.dlq.v1`, status `erro`). | Aceito. A equipe repetiu a demo e, ao ver um pedido ir para a quarentena por religar o estoque tarde demais, aumentou `MAX_RETRIES` no `.env` local para a apresentação. |
+| Benchmark de escala | A proposta inicial era variar só o tamanho do estoque. A IA observou que isso mede carga, não paralelismo, e sugeriu cruzar os cenários pedidos com 1, 2 e 4 workers. Criou `testes/benchmark_estoque.py`, que escala os workers, espera os consumidores conectarem ao RabbitMQ, zera o banco a cada execução e restaura o estado da demo no fim. | Aceito com o ajuste. Resultado: speedup de 1,95× com 2 workers e 2,91× com 4 no cenário de 1000 clientes (seção 5.7 do README). |
+| Interpretação do gargalo | Explicou speedup e eficiência e por que o ganho desacelera com 4 workers. | Mantido como **hipótese** (gerenciador de estoque com um único processo e linha única `pista` no banco). A confirmação com `docker stats` foi oferecida e não realizada. |
+| Limpeza de código | `pyflakes` e `vulture` acharam 4 imports não usados, removidos. As funções que o `vulture` marcou como mortas eram rotas FastAPI (falso positivo) e foram mantidas. | Aceito. |
+| Apresentação | Gerou um deck de slides e um roteiro em texto. | O deck foi reduzido de 14 para 10 slides a pedido da equipe, e o roteiro em arquivo foi descartado em favor de orientações para uma apresentação em formato de conversa. |

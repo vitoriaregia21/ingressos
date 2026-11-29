@@ -8,7 +8,6 @@ import argparse
 import json
 import pathlib
 import uuid
-import time
 from teste_concorrencia import req,wait
 
 FILE=pathlib.Path('testes/pedidos_falha.json')

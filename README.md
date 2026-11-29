@@ -1,6 +1,6 @@
 # Sistema Distribuído de Venda de Ingressos — FCCPD
 
-Projeto da disciplina **Fundamentos de Computação Concorrente, Paralela e Distribuída (FCCPD)**, da **CESAR School**. O sistema simula reservas e compras de ingressos de um show com setor `pista` e estoque inicial de **50 unidades**. Esta documentação descreve a **Entrega 2**, baseada nos arquivos efetivamente presentes nesta versão do projeto.
+Projeto da disciplina **Fundamentos de Computação Concorrente, Paralela e Distribuída (FCCPD)**, da **CESAR School**. O sistema simula reservas e compras de ingressos de um show com setor `pista` e estoque inicial de **50 unidades**. Esta documentação descreve a **Entrega 2**.
 
 **Equipe:** Felipe Menelau, Fátima Beatriz, Tomás de Aquino e Vitória Silva.
 
@@ -23,14 +23,15 @@ flowchart TD
     W -->|HTTP interno + token| E[Gerenciador de estoque - FastAPI]
     E -->|Transações e locks SQL| DB
     MQ <-->|DLX + TTL 2 s| R[Fila pedidos.retry.v1]
+    W -->|Após MAX_RETRIES ou erro permanente| Q[Fila de quarentena pedidos.dlq.v1]
     C -->|Consulta de pedidos e estoque| A
 ```
 
 | Serviço | Responsabilidade |
 |---|---|
 | `api-vendas` | Endpoints públicos; grava `pedidos` e `outbox` atomicamente; dispatcher publica no broker e registra `publicado_em` após confirmação. |
-| `rabbitmq` | Filas duráveis `pedidos.v1` e `pedidos.retry.v1`; entrega assíncrona e reentregas por fila de retry. |
-| `worker-processador` | Consome mensagens com `prefetch_count=1`, executa operações pelo serviço interno e emite `ack` após persistência. |
+| `rabbitmq` | Filas duráveis `pedidos.v1`, `pedidos.retry.v1` e `pedidos.dlq.v1`; entrega assíncrona, reentregas por fila de retry e quarentena. |
+| `worker-processador` | Consome mensagens com `prefetch_count=1`, executa operações pelo serviço interno e emite `ack` após persistência; limita as tentativas com `MAX_RETRIES`. |
 | `gerenciador-estoque` | Reserva, preparação e finalização da compra; expiração de reservas; idempotência de processamento baseada no estado do pedido. |
 | `db` | PostgreSQL com tabelas `estoque`, `reservas`, `pedidos` e `outbox`; aplica a invariante de estoque. |
 
@@ -92,7 +93,7 @@ A API retorna HTTP `202 Accepted` ao criar o pedido; isso **não significa que a
 ## 4. Estrutura do projeto
 
 ```text
-projeto-ingresso-distribuido/
+.
 ├── api-vendas/
 │   ├── app.py                 # API HTTP + dispatcher da outbox
 │   ├── Dockerfile
@@ -102,7 +103,7 @@ projeto-ingresso-distribuido/
 │   ├── Dockerfile
 │   └── requirements.txt
 ├── worker-processador/
-│   ├── worker.py              # Consumidor RabbitMQ
+│   ├── worker.py              # Consumidor RabbitMQ (retry + quarentena)
 │   ├── geracao_ingressos.py   # Benchmark real de geração de QR Codes
 │   ├── Dockerfile
 │   └── requirements.txt
@@ -115,19 +116,20 @@ projeto-ingresso-distribuido/
 │   ├── teste_concorrencia.py  # Clientes simultâneos, reservas e vendas
 │   ├── benchmark.py          # Medição HTTP, append em CSV
 │   ├── benchmark_paralelo.py # SHA-256 sintético seq. vs. paralelo
-│   ├── teste_paralelismo.py  # Teste unitário de SHA-256
+│   ├── teste_paralelismo.py  # Verifica que a versão paralela (SHA-256) iguala a sequencial
 │   ├── teste_falhas.py       # Retomada de pedidos após parada de workers
-│   ├── resultados_http.csv   # Medições registradas na cópia enviada
-│   └── pedidos_falha.json    # IDs gravados pelo ensaio de falhas
-├── resultados/                # Evidências textuais e logs dos testes
-├── saidas/                    # QR Codes seq/par e benchmark_qr.json
+│   ├── resultados_http.csv   # Medições do benchmark HTTP
+│   └── resultados_paralelo.csv # Medição do benchmark SHA-256
+├── resultados/                # Evidências textuais e logs dos testes (UTF-8)
+├── saidas/                    # benchmark_qr.json (PNGs em seq/ e par/ não são versionados)
 ├── docker-compose.yml
 ├── .env.example
-├── INICIO_RAPIDO_WINDOWS.md  # Guia auxiliar; seção de duas máquinas é legada
+├── INICIO_RAPIDO_WINDOWS.md  # Guia passo a passo para Windows
+├── Log_Uso_IA.md             # Relatório de uso de IA
 └── README.md
 ```
 
-Os Dockerfiles copiam os módulos de serviço para `/app/service`; por isso alguns comandos **dentro do container** usam `service/geracao_ingressos.py`, embora o arquivo no host esteja em `worker-processador/geracao_ingressos.py`.
+O arquivo `testes/pedidos_falha.json` é gerado pelo ensaio de falhas e não é versionado. Os Dockerfiles copiam os módulos de serviço para `/app/service`; por isso alguns comandos **dentro do container** usam `service/geracao_ingressos.py`, embora o arquivo no host esteja em `worker-processador/geracao_ingressos.py`.
 
 ## 5. Testes reproduzíveis
 
@@ -163,7 +165,7 @@ py -u .\testes\benchmark.py --clientes 100 --workers 2
 
 Troque **tanto** `--scale worker-processador=N` **quanto** `--workers N` para `1` ou `4`. O parâmetro `--workers` do script é **somente um rótulo** no CSV; ele não configura os containers. O script adiciona uma linha a `testes/resultados_http.csv`.
 
-**Medições da cópia enviada (primeiras cinco de cada cenário):**
+**Medições registradas em `testes/resultados_http.csv` (primeiras cinco de cada cenário; saídas completas em `resultados/workerN_testeM.txt`):**
 
 | Workers | Tempos das 5 execuções (s) | Mediana (s) | Vazão calculada (clientes/s) | Speedup vs. 1 worker |
 |---|---|---:|---:|---:|
@@ -171,7 +173,7 @@ Troque **tanto** `--scale worker-processador=N` **quanto** `--workers N` para `1
 | 2 | 4,924 · 4,895 · 4,836 · 5,239 · 4,826 | 4,895 | 20,43 | 1,70× |
 | 4 | 3,647 · 3,482 · 3,709 · 3,861 · 3,527 | 3,647 | 27,42 | 2,28× |
 
-**Vazão:** `100 / mediana do tempo`, em **clientes/s**, porque cada cliente executa um fluxo de compra. No CSV, a coluna histórica `vazao_pedidos_s` usa a mesma fórmula; o nome do campo **não corresponde necessariamente ao número de mensagens internas/s**. Existe uma sexta linha adicional para 2 workers no CSV enviado (4,779 s), não incluída na comparação padronizada de cinco repetições.
+**Vazão:** `100 / mediana do tempo`, em **clientes/s**, porque cada cliente executa um fluxo de compra. No CSV, a coluna histórica `vazao_pedidos_s` usa a mesma fórmula; o nome do campo **não corresponde necessariamente ao número de mensagens internas/s**. Existe uma sexta linha adicional para 2 workers no CSV (4,779 s), não incluída na comparação padronizada de cinco repetições.
 
 ### 5.3 Paralelismo real: geração de QR Codes
 
@@ -187,7 +189,14 @@ O script consulta as **vendas reais persistidas** em `reservas`, gera os mesmos 
 - `saidas/par/` — imagens paralelas;
 - `saidas/benchmark_qr.json` — medianas e speedup.
 
-**Resultado presente no ZIP:** 50 ingressos, cinco repetições, quatro processos, mediana sequencial **3,5166 s**, mediana paralela **1,1981 s**, **speedup 2,935×** (~65,9% menos tempo).
+**Resultados registrados** (50 ingressos, cinco repetições, quatro processos):
+
+| Execução | Mediana sequencial (s) | Mediana paralela (s) | Speedup | Evidência |
+|---|---:|---:|---:|---|
+| 1ª | 3,5166 | 1,1981 | 2,935× | `resultados/paralelismo_qr.txt` (saída completa, com os tempos de cada repetição) |
+| 2ª | 3,4688 | 1,1958 | 2,901× | `saidas/benchmark_qr.json` (sobrescrito a cada execução) |
+
+As duas execuções, com os mesmos parâmetros, ficaram a cerca de 1% uma da outra; o ganho é de ~66% menos tempo.
 
 ### 5.4 Paralelismo sintético: SHA-256
 
@@ -195,7 +204,11 @@ O script consulta as **vendas reais persistidas** em `reservas`, gera os mesmos 
 py -u .\testes\benchmark_paralelo.py --lotes 24 --iteracoes 50000 --processos 4 --repeticoes 5
 ```
 
-Compara lotes **fictícios e determinísticos**, validando a igualdade dos hashes. Salva `testes/resultados_paralelo.csv`. **Não há resultados desse teste na cópia enviada**, portanto nenhuma medição foi atribuída a ele.
+Compara lotes **fictícios e determinísticos**, validando a igualdade dos hashes, e salva `testes/resultados_paralelo.csv`. É um teste complementar; a tarefa real do sistema é a geração de QR Codes (5.3).
+
+**Resultado registrado** (`resultados/paralelismo_sha256.txt`): mediana sequencial **0,4169 s**, paralela **0,1762 s**, **speedup 2,366×** com 4 processos. Ambiente: notebook Linux (kernel 6.8), Intel Core i7-1255U, 12 CPUs lógicas, 16 GB de RAM, Python 3.10, fora do Docker. **Atenção:** esse ambiente difere do usado nos benchmarks HTTP e de QR Codes (Windows + Docker Desktop), portanto os números não devem ser comparados diretamente.
+
+O teste `py .\testes\teste_paralelismo.py` confirma que a execução com `ProcessPoolExecutor` devolve exatamente os mesmos hashes da execução sequencial.
 
 ### 5.5 Recuperação após indisponibilidade dos consumidores
 
@@ -224,17 +237,46 @@ O nome do container pode variar; confira antes com `docker compose ps -a`. Ao fi
 
 **Limites da comprovação:** os resultados demonstram recuperação após indisponibilidade e continuidade com consumidor interrompido, **mas não comprovam diretamente a reentrega de uma mensagem recebida e não confirmada antes do `ack`**. A arquitetura do compose também **não oferece failover automático de PostgreSQL ou RabbitMQ**.
 
+### 5.7 Benchmark de escala: cenários × workers
+
+```powershell
+py -u .\testes\benchmark_estoque.py --cenarios 50:100 300:1000 --workers 1 2 4 --repeticoes 3
+```
+
+Cada cenário é um par `ingressos:clientes`. Para cada quantidade de workers, o script executa `docker compose up -d --scale worker-processador=N`, espera os N consumidores aparecerem conectados à fila `pedidos.v1` no RabbitMQ e, para cada cenário, apaga pedidos, reservas e outbox, define o estoque e roda o teste de concorrência. Uma linha por execução vai para `testes/resultados_estoque.csv`. Ao final, o sistema volta para 50 ingressos e 2 workers (`--restaurar`, `--restaurar-workers`). **Apaga os pedidos existentes: use só em ambiente de teste.**
+
+**Resultado registrado** (`resultados/benchmark_escala.txt`; mediana de 3 repetições; Ubuntu 22.04, Intel Core i7-1255U com 12 CPUs lógicas, 16 GB de RAM, Docker Engine 28.1.1):
+
+| Cenário | 1 worker | 2 workers | 4 workers |
+|---|---:|---:|---:|
+| 50 ingressos / 100 clientes | 11,097 s | 6,043 s (1,84×) | 3,729 s (2,98×) |
+| 300 ingressos / 1000 clientes | 79,342 s | 40,685 s (1,95×) | 27,242 s (2,91×) |
+
+**Interpretação:** de 1 para 2 workers o ganho é quase linear (1,84× e 1,95×), o que indica que o consumo da fila era o gargalo. Com 4 workers o speedup fica em ~2,9× (eficiência de ~73%): o gargalo passa para outro componente. A hipótese, ainda não verificada, é o gerenciador de estoque (um único processo uvicorn) e a atualização da mesma linha `pista` do PostgreSQL por todas as reservas. No cenário pequeno o custo fixo de cada compra (polling do cliente e publicação da outbox) pesa mais, por isso o ganho com 2 workers é menor que no cenário de 1000 clientes. Este ambiente (Linux) difere do usado em 5.2 (Windows + Docker Desktop), o que explica a diferença de tempos absolutos entre as duas tabelas.
+
 ## 6. Operação, segurança e limitações
 
 - **Não há pagamento financeiro real:** o worker simula a aprovação de pagamentos.
 - **Não há reserva de assentos numerados:** o estoque é por setor e quantidade.
-- **Não há deploy distribuído entre duas máquinas nesta versão:** o arquivo `docker-compose.yml` executa serviços em containers de uma mesma máquina. As referências a `compose.servidor.yml`, `compose.worker.yml` e `compose.misto.yml` no guia auxiliar **não correspondem a arquivos presentes neste ZIP**.
+- **Não há deploy distribuído entre duas máquinas nesta versão:** o arquivo `docker-compose.yml` executa os serviços em containers separados de uma mesma máquina.
 - **Credenciais de laboratório:** altere senhas e `INTERNAL_TOKEN` antes de qualquer exposição a outra rede.
 - **Banco e broker como pontos únicos de falha:** o compose não configura replicação ou failover.
-- **Tentativas posteriores:** o RabbitMQ usa uma fila de retry durável com TTL de 2 segundos; o código não demonstra um limite efetivamente aplicado de tentativas nem uma fila de quarentena final, embora defina `MAX_RETRIES` no worker.
+- **Tentativas e quarentena:** em erro temporário (estoque indisponível, timeout, HTTP 5xx) o worker faz `nack` e a mensagem passa pela fila de retry durável (TTL de 2 s) antes de voltar à fila principal. O número de tentativas é lido do cabeçalho `x-death` do RabbitMQ; ao atingir `MAX_RETRIES` (padrão: 5), ou em erro permanente (HTTP 4xx ou mensagem malformada), a mensagem é publicada com confirmação na fila durável `pedidos.dlq.v1`, o pedido é marcado com `status = erro` e só então a original recebe `ack`. **Nenhuma mensagem é descartada.** As mensagens em quarentena podem ser inspecionadas no console do RabbitMQ, com o motivo no cabeçalho `x-motivo-quarentena`.
 - **Validade de reserva:** padrão de 180 segundos; expiradas antes da confirmação retornam ao estoque.
 - **Observabilidade:** consulte `docker compose logs`, a API, a página RabbitMQ e os artefatos em `resultados/`.
 
 ## 7. Evidências e uso de IA
 
-A cópia enviada inclui `testes/resultados_http.csv`, `saidas/benchmark_qr.json`, imagens PNG e arquivos de log em `resultados/`. A descrição do apoio do ChatGPT na **depuração dos testes, correções de código e atualização documental** encontra-se no arquivo complementar **`log_uso_ia.md`** (disponibilizado separadamente nesta atualização).
+Todas as evidências estão em UTF-8:
+
+| Arquivo | O que comprova | Seção |
+|---|---|---|
+| `resultados/worker{1,2,4}_teste{1..5}.txt` | Saída completa das 15 execuções de 100 clientes: 50 vendidos, 50 sem estoque, invariante preservada | 5.1, 5.2 |
+| `testes/resultados_http.csv` | Tempos do benchmark HTTP com 1, 2 e 4 workers | 5.2 |
+| `resultados/paralelismo_qr.txt`, `saidas/benchmark_qr.json` | Geração de QR Codes sequencial × 4 processos, com o tempo de cada repetição | 5.3 |
+| `resultados/paralelismo_sha256.txt`, `testes/resultados_paralelo.csv` | Benchmark sintético SHA-256 | 5.4 |
+| `resultados/logs_recuperacao.txt`, `resultados/estoque_recuperacao.json`, `resultados/outbox_recuperacao.txt` | Pedidos criados com os workers parados e processados depois da retomada; outbox sem pendências | 5.5 |
+| `resultados/logs_falha_worker.txt`, `resultados/containers_falha.txt`, `resultados/estoque_falha.json` | Worker morto durante a carga (`Exited (137)`), o outro continuou; estoque final correto | 5.6 |
+| `resultados/benchmark_escala.txt`, `testes/resultados_estoque.csv` | Cenários 50/100 e 300/1000 com 1, 2 e 4 workers | 5.7 | As imagens PNG dos QR Codes são geradas localmente em `saidas/seq/` e `saidas/par/` e não são versionadas.
+
+O uso de IA (ChatGPT e Claude Code) na **depuração dos testes, correções de código e atualização documental** está documentado em [`Log_Uso_IA.md`](Log_Uso_IA.md).

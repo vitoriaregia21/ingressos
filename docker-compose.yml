@@ -64,6 +64,7 @@ services:
       <<: *service-env
       STOCK_URL: http://gerenciador-estoque:8001
       PAYMENT_DELAY_SECONDS: ${PAYMENT_DELAY_SECONDS:-0.04}
+      MAX_RETRIES: ${MAX_RETRIES:-5}
     depends_on:
       rabbitmq: {condition: service_healthy}
       gerenciador-estoque: {condition: service_started}

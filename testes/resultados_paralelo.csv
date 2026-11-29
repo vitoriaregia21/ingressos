@@ -1,0 +1,2 @@
+lotes,iteracoes_por_lote,repeticoes,processos,tempo_sequencial_mediana_s,tempo_paralelo_mediana_s,speedup,cpu_logicas
+24,50000,5,4,0.4169,0.1762,2.366,12
