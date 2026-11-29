@@ -204,54 +204,112 @@ A IA auxiliou na reorganização do código fornecido, sem modificar deliberadam
 A refatoração foi submetida a verificações estáticas e testes locais disponíveis. Os testes distribuídos com Docker, RabbitMQ e PostgreSQL devem ser repetidos no ambiente do projeto antes do merge.
 
 
-## Revisão de conformidade com a rubrica — Claude Code (29/11/2026)
 
-**Ferramenta:** Claude Code (Claude Opus 5.5), executado no terminal com acesso de leitura e escrita ao repositório.
+## Revisão de conformidade e ajustes finais — Claude Code (29/11/2026)
 
-### Prompts enviados
+Registro no mesmo formato do Marco 1: uma ficha por etapa, com o que foi pedido, o que foi aproveitado (aceito e rejeitado, com justificativa) e como foi validado.
 
-1. *"Essas são as rubricas que o professor disponibilizou [...] Consegue verificar se está tudo em conformidade?"*, acompanhado das 8 rubricas de avaliação e do enunciado da Entrega 2.
-2. *"Além disso, é mais seguro ter arquivos com comando para executar o programa né? pensando em segurança e etc?"*
-3. *"Antes vamos corrigir o que encontramos."*
+### Etapa 1 — Revisão de conformidade com a rubrica
 
-### O que a IA identificou (análise estática; o sistema não foi executado nessa etapa)
-
-- O arquivo `dasdas` (saída de `git diff --stat`) tinha sido versionado por engano.
-- Os arquivos de `resultados/` estavam em UTF-16 ou UTF-8 com BOM, gerados pelo `Tee-Object` do PowerShell. O GitHub exibia parte deles como binário, e os acentos estavam corrompidos (`Repeti├º├úo`).
-- O README afirmava que o worker definia `MAX_RETRIES`, mas a variável não existia: erros temporários eram reprocessados indefinidamente e erros permanentes eram **descartados** com `ack`.
-- Os números do benchmark de QR Codes no README (2,935×) divergiam de `saidas/benchmark_qr.json` (2,901×), porque o JSON foi sobrescrito por uma segunda execução.
-- `INICIO_RAPIDO_WINDOWS.md` citava arquivos `compose.*.yml` inexistentes.
-- `testes/teste_paralelismo.py` comparava a versão sequencial com ela mesma, sem testar paralelismo.
-- `testes/modelo_resultados.csv` continha apenas o marcador `EXEMPLO_PREENCHER`, e o benchmark SHA-256 não tinha resultados.
-- O `.gitignore` ignorava `*.csv` e `saidas/`, impedindo versionar novos resultados.
-
-### Alterações aceitas e aplicadas
-
-| Alteração | Justificativa |
+| Campo | Conteúdo |
 |---|---|
-| Remoção de `dasdas` e `testes/modelo_resultados.csv` | Arquivos sem função no projeto. |
-| Conversão de `resultados/` para UTF-8, com recuperação dos acentos (reinterpretação de CP850 → UTF-8) | Permitir que o professor leia as evidências no GitHub. O conteúdo dos logs não foi alterado. |
-| `MAX_RETRIES` (padrão 5) e fila de quarentena durável `pedidos.dlq.v1` em `worker.py` e `shared/rabbit.py` | Evitar retry infinito e perda de mensagens com erro permanente. A contagem usa o cabeçalho `x-death` que o RabbitMQ adiciona a cada dead-letter; a publicação na DLQ usa `confirm_delivery()`, e o `ack` da mensagem original só ocorre depois dela. O pedido é marcado como `erro` para o cliente não esperar indefinidamente. |
-| `teste_paralelismo.py` passa a comparar `map` sequencial com `ProcessPoolExecutor` | O teste antigo não exercitava a versão paralela. |
-| Execução do benchmark SHA-256 (`resultados/paralelismo_sha256.txt`) | Preencher uma seção do README que não tinha números; o ambiente (Linux, i7-1255U) foi documentado por ser diferente do usado nos outros benchmarks. |
-| README: tabela com as duas execuções de QR Codes, remoção de termos como "ZIP" e "cópia enviada", link para este arquivo | Manter o README consistente com o repositório. Os números das duas execuções foram mantidos, sem escolher o "melhor". |
-| `.gitignore` passa a ignorar só `saidas/seq/` e `saidas/par/` | Permitir versionar CSVs e JSONs de resultados. |
+| Ferramenta usada | Claude Code (Anthropic), modelo Claude Opus 5.5, terminal com acesso ao repositório |
+| Momento/etapa | Antes da entrega, com o sistema implementado e testado |
+| O que foi pedido | *"Essas são as rubricas que o professor disponibilizou [...] Consegue verificar se está tudo em conformidade?"*, com as 8 rubricas e o enunciado da Entrega 2 |
+| O que foi aproveitado | Aceita a lista de problemas concretos: o arquivo `dasdas` versionado por engano; os logs de `resultados/` em UTF-16, exibidos como binário no GitHub; um `MAX_RETRIES` citado no README e inexistente no código; os números do QR Code divergentes entre README e JSON; referências a arquivos `compose.*.yml` inexistentes; e um teste de paralelismo que comparava a versão sequencial com ela mesma. Aceitas também, como orientação, as lacunas apontadas para o nível máximo de cada rubrica |
+| Justificativa | Os problemas eram verificáveis no próprio repositório e afetavam diretamente a avaliação: o professor não conseguiria ler as evidências no GitHub, e o README afirmava um mecanismo de falha que o código não tinha |
+| Validação | Cada problema foi conferido no código antes de corrigir; a análise foi estática, sem executar o sistema |
 
-**Verificação:** a nova lógica do worker foi testada dentro da imagem Docker do worker, com um canal RabbitMQ simulado, cobrindo cinco casos: 1ª tentativa com falha → `nack`; 5ª tentativa → quarentena + `ack`; HTTP 409 → quarentena; mensagem malformada → quarentena; sucesso → `ack`. O teste ponta a ponta com RabbitMQ real ainda deve ser repetido pela equipe.
+### Etapa 2 — Limite de tentativas e fila de quarentena
 
-### Sugestões adiadas pela equipe
+| Campo | Conteúdo |
+|---|---|
+| Ferramenta usada | Claude Code (Anthropic) |
+| Momento/etapa | Correção do problema mais grave da revisão |
+| O que foi pedido | *"Antes vamos corrigir o que encontramos."* |
+| O que foi aproveitado | Aceito: `MAX_RETRIES` (padrão 5), com a contagem lida do cabeçalho `x-death` do RabbitMQ, e a fila durável `pedidos.dlq.v1`. Ao atingir o limite, em erro permanente (HTTP 4xx) ou com mensagem malformada, a mensagem é publicada na quarentena com `confirm_delivery()`, o pedido é marcado como `erro` e só então a original recebe `ack` |
+| Justificativa | Antes da correção, erros temporários se repetiam indefinidamente e erros permanentes eram **descartados** com `ack`, ou seja, a mensagem se perdia, o oposto do que a rubrica de mensageria pede. O `x-death` foi escolhido porque o próprio RabbitMQ conta as passagens pela fila, sem estado extra no worker. O `ack` só depois da publicação confirmada na quarentena garante que a mensagem nunca fique sem dono |
+| Consequência assumida | Uma mensagem só sai da quarentena por ação manual; o pedido passa a ter um estado final (`erro`) para o cliente |
+| Validação | Teste da lógica na imagem Docker do worker com um canal simulado (cinco casos) e, depois, teste com RabbitMQ e PostgreSQL reais (etapa 4) |
 
-- Scripts de execução (`scripts/*.ps1`) e ajustes de segurança no `docker-compose.yml` (credenciais obrigatórias em vez de valores padrão e porta da API presa a `127.0.0.1`): a equipe decidiu corrigir primeiro os problemas encontrados.
-- Análise de gargalo do benchmark, curva de speedup com 1/2/4/8 processos e demonstração de reentrega de mensagem sem `ack`: dependem de novas execuções no ambiente da equipe.
+### Etapa 3 — Demais correções
 
-### Continuação da sessão (29/11/2026)
+| Campo | Conteúdo |
+|---|---|
+| Ferramenta usada | Claude Code (Anthropic) |
+| Momento/etapa | Mesma sessão da etapa 2 |
+| O que foi pedido | Correção dos demais problemas da revisão |
+| O que foi aproveitado | Aceitos: conversão de `resultados/` para UTF-8, com recuperação dos acentos (reinterpretação CP850 → UTF-8); `teste_paralelismo.py` passando a comparar `map` sequencial com `ProcessPoolExecutor`; execução do benchmark SHA-256, que não tinha resultados; README com as duas execuções do QR Code (2,935× e 2,901×); `.gitignore` ignorando só `saidas/seq/` e `saidas/par/`; remoção de `dasdas` e `testes/modelo_resultados.csv` |
+| Justificativa | A conversão manteve números e logs intactos, mudando só a codificação. As duas execuções do QR Code foram mantidas em vez de escolher a melhor, para não selecionar resultado. O teste antigo de paralelismo não exercitava a versão paralela, então não provava nada sobre ela |
+| Validação | Teste de paralelismo passando; benchmark SHA-256 com speedup de 2,366× (`resultados/paralelismo_sha256.txt`), em ambiente documentado como diferente dos demais |
 
-**Prompts relevantes:** *"mas ta com docker compose ne? quero rodar para testar"*; *"quero que seja assim, 50 ingressos 100 pessoas, 300 ingressos 1000 pessoas [...] para mostrar a eficiência do paralelismo, faz sentido?"*; *"antes de comitar vamos remover tudo que não está sendo usado?"*; além de pedidos de explicação sobre os testes, os números do benchmark e um deck de slides para a apresentação.
+### Etapa 4 — Execução com Docker e testes de retry e quarentena
 
-| Etapa | O que a IA fez | Decisão da equipe |
-|---|---|---|
-| Execução com Docker Compose | Subiu o sistema e rodou o teste de 100 clientes (50 vendidos, 50 sem estoque, outbox sem pendências) e os testes de retry (estoque fora por ~6 s: concluiu na 4ª tentativa) e de quarentena (estoque fora por 15 s: `pedidos.dlq.v1`, status `erro`). | Aceito. A equipe repetiu a demo e, ao ver um pedido ir para a quarentena por religar o estoque tarde demais, aumentou `MAX_RETRIES` no `.env` local para a apresentação. |
-| Benchmark de escala | A proposta inicial era variar só o tamanho do estoque. A IA observou que isso mede carga, não paralelismo, e sugeriu cruzar os cenários pedidos com 1, 2 e 4 workers. Criou `testes/benchmark_estoque.py`, que escala os workers, espera os consumidores conectarem ao RabbitMQ, zera o banco a cada execução e restaura o estado da demo no fim. | Aceito com o ajuste. Resultado: speedup de 1,95× com 2 workers e 2,91× com 4 no cenário de 1000 clientes (seção 5.7 do README). |
-| Interpretação do gargalo | Explicou speedup e eficiência e por que o ganho desacelera com 4 workers. | Mantido como **hipótese** (gerenciador de estoque com um único processo e linha única `pista` no banco). A confirmação com `docker stats` foi oferecida e não realizada. |
-| Limpeza de código | `pyflakes` e `vulture` acharam 4 imports não usados, removidos. As funções que o `vulture` marcou como mortas eram rotas FastAPI (falso positivo) e foram mantidas. | Aceito. |
-| Apresentação | Gerou um deck de slides e um roteiro em texto. | O deck foi reduzido de 14 para 10 slides a pedido da equipe, e o roteiro em arquivo foi descartado em favor de orientações para uma apresentação em formato de conversa. |
+| Campo | Conteúdo |
+|---|---|
+| Ferramenta usada | Claude Code (Anthropic) |
+| Momento/etapa | Validação das correções no sistema completo |
+| O que foi pedido | *"Mas ta com docker compose ne? quero rodar para testar"* |
+| O que foi aproveitado | Sistema iniciado com 2 workers; teste de 100 clientes; gerenciador de estoque derrubado por ~6 s (o pedido concluiu na 4ª tentativa, quando o serviço voltou) e por 15 s (5 tentativas e quarentena) |
+| Justificativa | O teste com canal simulado só provava a lógica de decisão; era preciso confirmar com o RabbitMQ real que o `x-death` é preenchido e que a mensagem chega à quarentena |
+| Consequência assumida | Ao repetir a demo, um pedido foi para a quarentena porque o estoque foi religado depois da 5ª tentativa (janela de ~8 s). Para a apresentação, `MAX_RETRIES` foi aumentado no `.env` local, mantendo o padrão 5 no repositório |
+| Validação | 50 vendidos, 50 sem estoque, 0 pendências na outbox; filas `pedidos.v1` e `pedidos.retry.v1` vazias e `pedidos.dlq.v1` com 1 mensagem; pedido com `status = erro` |
+
+### Etapa 5 — Scripts de execução e segurança do compose
+
+| Campo | Conteúdo |
+|---|---|
+| Ferramenta usada | Claude Code (Anthropic) |
+| Momento/etapa | Pergunta sobre segurança durante a revisão |
+| O que foi pedido | *"É mais seguro ter arquivos com comando para executar o programa né? pensando em segurança e etc?"* |
+| O que foi aproveitado | Aceito o esclarecimento de que scripts trazem principalmente reprodutibilidade, e não segurança por si só. Apontados os riscos do `docker-compose.yml`: senhas padrão de fallback, usadas silenciosamente se faltar o `.env`, e a porta 8000 exposta em `0.0.0.0` |
+| Rejeitado/adiado | A criação dos scripts e os ajustes do compose foram adiados, porque a prioridade era corrigir primeiro os problemas que afetavam a avaliação |
+| Validação | — |
+
+### Etapa 6 — Benchmark de escala: cenários × workers
+
+| Campo | Conteúdo |
+|---|---|
+| Ferramenta usada | Claude Code (Anthropic) |
+| Momento/etapa | Coleta de dados para o slide de desempenho |
+| O que foi pedido | *"Quero que seja assim, 50 ingressos 100 pessoas, 300 ingressos 1000 pessoas [...] para mostrar a eficiência do paralelismo, faz sentido?"* |
+| O que foi aproveitado | Aceito o script `testes/benchmark_estoque.py`, que escala os workers, espera os consumidores conectarem ao RabbitMQ, zera o banco a cada execução e restaura o estado da demo ao final |
+| Rejeitado/adiado | Corrigida a proposta inicial: variar só a quantidade de ingressos e pessoas mede escala de carga, e não a eficiência do paralelismo. Os dois cenários foram mantidos, mas cruzados com 1, 2 e 4 workers |
+| Justificativa | Speedup só existe comparando o mesmo cenário com quantidades diferentes de workers. Esperar os consumidores conectarem evita medir um worker que ainda está subindo, e zerar o banco a cada execução garante que todas as repetições partem do mesmo estado |
+| Validação | 18 execuções, todas vendendo exatamente o estoque disponível. Com 1000 clientes: 79,3 s, 40,7 s (1,95×) e 27,2 s (2,91×) (`resultados/benchmark_escala.txt`) |
+
+### Etapa 7 — Interpretação do gargalo
+
+| Campo | Conteúdo |
+|---|---|
+| Ferramenta usada | Claude Code (Anthropic) |
+| Momento/etapa | Preparação da explicação do benchmark |
+| O que foi pedido | *"Como explicar isso, como falo dos números, é tipo 2,9 segundos?"* |
+| O que foi aproveitado | Corrigido o entendimento: "×" é speedup (tempo com 1 worker ÷ tempo com N workers), e não segundos. Aceito o cálculo da eficiência (speedup ÷ workers: 97% com 2, 73% com 4) e a leitura de que o gargalo muda de lugar quando o consumo da fila deixa de ser o limite |
+| Rejeitado/adiado | A causa do gargalo com 4 workers fica registrada como **hipótese** (gerenciador de estoque em um único processo e linha única `pista` no banco). A confirmação com `docker stats` foi oferecida e não realizada |
+| Justificativa | Apresentar a causa como fato sem medi-la seria afirmar algo não comprovado; registrada como hipótese, ela é defensável e indica como seria verificada |
+| Validação | Contas conferidas com as medianas do benchmark |
+
+### Etapa 8 — Limpeza de código sem uso
+
+| Campo | Conteúdo |
+|---|---|
+| Ferramenta usada | Claude Code (Anthropic) |
+| Momento/etapa | Antes do commit final |
+| O que foi pedido | *"Antes de comitar vamos remover tudo que não está sendo usado?"* |
+| O que foi aproveitado | Aceita a remoção de 4 imports não usados apontados pelo `pyflakes` e de `resultados/.gitkeep` |
+| Rejeitado/adiado | Rejeitada a remoção das funções que o `vulture` marcou como mortas |
+| Justificativa | Essas funções são rotas FastAPI, chamadas por HTTP e não por código Python, e por isso a ferramenta não as vê sendo usadas (falso positivo). Removê-las apagaria a API |
+| Validação | `pyflakes` sem pendências; gerenciador de estoque reconstruído respondendo em `/health` |
+
+### Etapa 9 — Material da apresentação
+
+| Campo | Conteúdo |
+|---|---|
+| Ferramenta usada | Claude Code (Anthropic) |
+| Momento/etapa | Preparação da apresentação oral |
+| O que foi pedido | Deck de slides em tons de vinho e um roteiro do que mostrar ao professor |
+| O que foi aproveitado | Deck de 10 slides seguindo as rubricas; incorporada ao roteiro da demo a verificação de idempotência com `Idempotency-Key` |
+| Rejeitado/adiado | O deck inicial de 14 slides foi reduzido para 10, e o roteiro em arquivo foi descartado |
+| Justificativa | A apresentação tem 10 minutos e é uma conversa com o professor: um roteiro fixo engessaria a conversa, e slides a menos deixam mais tempo para a demonstração ao vivo, que é o que as rubricas pontuam no nível máximo |
+| Validação | Números dos slides conferidos com os arquivos de `resultados/` |
