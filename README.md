@@ -4,7 +4,8 @@ Projeto da disciplina **Fundamentos de Computação Concorrente, Paralela e Dist
 
 **Equipe:** Felipe Menelau, Fátima Beatriz, Tomás de Aquino e Vitória Silva.
 
-[pasta de arquitetura e uso de IA no Google Drive](https://drive.google.com/drive/folders/1AGvT_I1axotGDDgVN57LAH5KPqU83lJ7?usp=sharing).
+ENTREGA 1 - [pasta de arquitetura e uso de IA no Google Drive](https://drive.google.com/drive/folders/1AGvT_I1axotGDDgVN57LAH5KPqU83lJ7?usp=sharing).
+ENTREGA 2 - O Diagrama está presente no README e os documentação do uso de IA está no arquivo Log_Uso_IA.md
 
 ## 1. Visão geral
 
